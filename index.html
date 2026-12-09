@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>男子テニス部 出欠・連絡</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <style>
+    :root { --primary: #16a34a; --danger: #dc2626; --bg: #f3f4f6; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); margin: 0; padding: 12px; color: #1f2937; }
+    .container { max-width: 600px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    h1 { font-size: 1.25rem; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+    .clock { font-size: 0.95rem; font-weight: bold; color: var(--primary); background: #dcfce7; padding: 6px 10px; border-radius: 8px; text-align: center; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { flex: 1; padding: 10px; border: none; border-radius: 8px; background: #e5e7eb; font-weight: bold; cursor: pointer; }
+    .tab.active { background: var(--primary); color: #fff; }
+    .hidden { display: none !important; }
+    input, textarea, select { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 1rem; margin-bottom: 10px; }
+    .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; background: var(--primary); color: #fff; }
+    .btn:disabled { background: #9ca3af; cursor: not-allowed; }
+    .btn-danger { background: var(--danger); }
+    .btn-sm { padding: 6px 10px; font-size: 0.85rem; width: auto; }
+    .toggle-group { display: flex; gap: 8px; margin-bottom: 10px; }
+    .toggle-btn { flex: 1; padding: 10px; border: 2px solid #d1d5db; border-radius: 8px; background: #fff; font-weight: bold; cursor: pointer; }
+    .toggle-btn.selected-present { border-color: var(--primary); background: #dcfce7; color: #166534; }
+    .toggle-btn.selected-absent { border-color: var(--danger); background: #fee2e2; color: #991b1b; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 8px 4px; text-align: left; }
+    .chat-box { height: 280px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; background: #f9fafb; margin-bottom: 10px; }
+    .msg { margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px dashed #e5e7eb; }
+    .msg-header { font-size: 0.8rem; color: #6b7280; display: flex; justify-content: space-between; }
+    .msg-name { font-weight: bold; color: #111827; }
+    .msg-body { margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
+    .summary { display: flex; gap: 12px; font-weight: bold; margin-bottom: 10px; font-size: 0.95rem; }
+    .ban-notice { background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 8px; font-weight: bold; text-align: center; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>
+      <span>🎾 男子テニス部</span>
+      <button id="pushBtn" class="btn btn-sm" style="background:#2563eb;">🔔 通知ON</button>
+    </h1>
+    <div id="jstClock" class="clock">読み込み中...</div>
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('absent')">出欠確認</button>
+      <button class="tab" onclick="switchTab('chat')">連絡チャット</button>
+      <button class="tab" onclick="switchTab('admin')">管理</button>
+    </div>
+  </div>
+
+  <!-- 1. 出欠確認タブ -->
+  <div id="tab-absent" class="card">
+    <h2 style="font-size:1.1rem; margin-top:0;">本日の出欠登録</h2>
+    <input type="text" id="absentName" placeholder="氏名（例：山田 太郎）" oninput="syncName(this.value)">
+    <div class="toggle-group">
+      <button type="button" id="btnPresent" class="toggle-btn selected-present" onclick="selectStatus('出席')">出席</button>
+      <button type="button" id="btnAbsent" class="toggle-btn" onclick="selectStatus('欠席')">欠席</button>
+    </div>
+    <input type="text" id="absentReason" class="hidden" placeholder="欠席理由（例：通院、模試など）">
+    <button id="submitAbsentBtn" class="btn" onclick="submitAbsent()">出欠を送信する</button>
+
+    <hr style="margin: 18px 0; border: 0; border-top: 1px solid #e5e7eb;">
+    <div class="summary" id="absentSummary">出席: 0名 / 欠席: 0名</div>
+    <table>
+      <thead><tr><th>名前</th><th>出欠</th><th>理由</th></tr></thead>
+      <tbody id="absentTableBody"></tbody>
+    </table>
+  </div>
+
+  <!-- 2. 連絡チャットタブ -->
+  <div id="tab-chat" class="card hidden">
+    <h2 style="font-size:1.1rem; margin-top:0;">連絡用チャット</h2>
+    <div id="chatBox" class="chat-box"></div>
+    <div id="banMessage" class="ban-notice hidden">
+      現在チャット投稿が制限されています（BAN中）。
+    </div>
+    <div id="chatForm">
+      <input type="text" id="chatName" placeholder="表示名" oninput="syncName(this.value)">
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="chatInput" placeholder="メッセージを入力..." style="margin-bottom:0;">
+        <button id="sendChatBtn" class="btn" style="width:90px;" onclick="sendChat()">送信</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 管理者タブ -->
+  <div id="tab-admin" class="card hidden">
+    <h2 style="font-size:1.1rem; margin-top:0;">管理者メニュー</h2>
+    <div id="adminLoginBox">
+      <input type="password" id="adminPassInput" placeholder="管理者パスワード">
+      <button class="btn" onclick="adminLogin()">認証</button>
+    </div>
+    <div id="adminPanel" class="hidden">
+      <h3 style="font-size:1rem;">ユーザーBAN管理（Cookie ID）</h3>
+      <table style="margin-bottom:16px;">
+        <thead><tr><th>最終表示名 / ID</th><th>状態</th><th>操作</th></tr></thead>
+        <tbody id="adminUsersBody"></tbody>
+      </table>
+      <h3 style="font-size:1rem;">チャット履歴削除</h3>
+      <table>
+        <thead><tr><th>投稿</th><th>操作</th></tr></thead>
+        <tbody id="adminMsgsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ★環境に合わせて書き換え★
+  const GAS_URL = 'https://script.google.com/macros/s/あなたのデプロイID/exec';
+  const VAPID_PUBLIC_KEY = 'あなたのVAPID_PUBLIC_KEY';
+
+  let currentStatus = '出席';
+  let adminPassword = '';
+  let isBanned = false;
+
+  // ==========================================
+  // Cookie + localStorage 一意ID管理
+  // ==========================================
+  function getOrCreateUserId() {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)tennis_uid=([^;]+)/);
+    let uid = cookieMatch ? cookieMatch[1] : localStorage.getItem('tennis_uid');
+    if (!uid) {
+      uid = 'u_' + crypto.randomUUID();
+    }
+    // 1年間有効なCookieとlocalStorageの両方に保存
+    document.cookie = `tennis_uid=${uid}; path=/; max-age=31536000; SameSite=Lax`;
+    localStorage.setItem('tennis_uid', uid);
+    return uid;
+  }
+  const USER_ID = getOrCreateUserId();
+
+  // ==========================================
+  // 初期化 & JST時計
+  // ==========================================
+  window.addEventListener('DOMContentLoaded', () => {
+    const savedName = localStorage.getItem('chat_user_name') || '';
+    document.getElementById('absentName').value = savedName;
+    document.getElementById('chatName').value = savedName;
+
+    updateClock();
+    setInterval(updateClock, 1000);
+    loadAbsent();
+    checkBanStatus();
+  });
+
+  function updateClock() {
+    const now = new Date();
+    const jst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
+    const y = jst.getFullYear();
+    const m = String(jst.getMonth() + 1).padStart(2, '0');
+    const d = String(jst.getDate()).padStart(2, '0');
+    const hh = String(jst.getHours()).padStart(2, '0');
+    const mm = String(jst.getMinutes()).padStart(2, '0');
+    const ss = String(jst.getSeconds()).padStart(2, '0');
+    document.getElementById('jstClock').textContent = `${y}年${m}月${d}日（JST） ${hh}:${mm}:${ss}`;
+  }
+
+  function syncName(val) {
+    localStorage.setItem('chat_user_name', val);
+    document.getElementById('absentName').value = val;
+    document.getElementById('chatName').value = val;
+  }
+
+  function switchTab(tabName) {
+    ['absent', 'chat', 'admin'].forEach(t => {
+      document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+    });
+    document.querySelectorAll('.tab').forEach((el, idx) => {
+      el.classList.toggle('active', ['absent', 'chat', 'admin'][idx] === tabName);
+    });
+    if (tabName === 'absent') loadAbsent();
+    if (tabName === 'chat') { loadChat(); checkBanStatus(); }
+  }
+
+  // ==========================================
+  // 出欠機能
+  // ==========================================
+  function selectStatus(status) {
+    currentStatus = status;
+    document.getElementById('btnPresent').className = 'toggle-btn' + (status === '出席' ? ' selected-present' : '');
+    document.getElementById('btnAbsent').className = 'toggle-btn' + (status === '欠席' ? ' selected-absent' : '');
+    document.getElementById('absentReason').classList.toggle('hidden', status === '出席');
+  }
+
+  async function loadAbsent() {
+    const res = await fetch(`${GAS_URL}?action=getAbsent`);
+    const json = await res.json();
+    if (!json.ok) return;
+    const tbody = document.getElementById('absentTableBody');
+    tbody.innerHTML = '';
+    let presentCount = 0, absentCount = 0;
+
+    json.data.forEach(row => {
+      if (row.status === '出席') presentCount++; else absentCount++;
+      const tr = document.createElement('tr');
+      const color = row.status === '欠席' ? '#dc2626' : '#16a34a';
+      tr.innerHTML = `<td>${escapeHtml(row.name)}</td><td style="color:${color};font-weight:bold;">${escapeHtml(row.status)}</td><td>${escapeHtml(row.reason || '')}</td>`;
+      tbody.appendChild(tr);
+    });
+    document.getElementById('absentSummary').textContent = `出席: ${presentCount}名 / 欠席: ${absentCount}名`;
+  }
+
+  async function submitAbsent() {
+    const name = document.getElementById('absentName').value.trim();
+    const reason = document.getElementById('absentReason').value.trim();
+    if (!name) return alert('名前を入力してください');
+
+    const btn = document.getElementById('submitAbsentBtn');
+    btn.disabled = true;
+    btn.textContent = '送信中...';
+
+    await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'insertAbsent', name, status: currentStatus, reason })
+    });
+
+    btn.disabled = false;
+    btn.textContent = '出欠を送信する';
+    loadAbsent();
+  }
+
+  // ==========================================
+  // チャット & BANチェック機能
+  // ==========================================
+  async function checkBanStatus() {
+    if (adminPassword) {
+      isBanned = false;
+      updateChatFormLock();
+      return;
+    }
+    const res = await fetch(`${GAS_URL}?action=checkBan&userId=${encodeURIComponent(USER_ID)}`);
+    const json = await res.json();
+    isBanned = (json.ok && json.is_banned === 'y');
+    updateChatFormLock();
+  }
+
+  function updateChatFormLock() {
+    document.getElementById('banMessage').classList.toggle('hidden', !isBanned);
+    document.getElementById('chatForm').classList.toggle('hidden', isBanned);
+  }
+
+  async function loadChat() {
+    const res = await fetch(`${GAS_URL}?action=getChat`);
+    const json = await res.json();
+    if (!json.ok) return;
+    const box = document.getElementById('chatBox');
+    box.innerHTML = '';
+    json.data.forEach(m => {
+      const time = new Date(m.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+      const div = document.createElement('div');
+      div.className = 'msg';
+      div.innerHTML = `<div class="msg-header"><span class="msg-name">${escapeHtml(m.name)}</span><span>${time}</span></div><div class="msg-body">${escapeHtml(m.message)}</div>`;
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function sendChat() {
+    const name = document.getElementById('chatName').value.trim();
+    const message = document.getElementById('chatInput').value.trim();
+    if (!name || !message) return alert('表示名とメッセージを入力してください');
+
+    const btn = document.getElementById('sendChatBtn');
+    btn.disabled = true;
+
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'insertChat',
+        userId: USER_ID,
+        name,
+        message,
+        isAdmin: Boolean(adminPassword)
+      })
+    });
+    const json = await res.json();
+    btn.disabled = false;
+
+    if (!json.ok) {
+      if (json.error === 'BANNED') {
+        isBanned = true;
+        updateChatFormLock();
+      } else {
+        alert(json.error);
+      }
+      return;
+    }
+
+    document.getElementById('chatInput').value = '';
+    loadChat();
+  }
+
+  // ==========================================
+  // 管理者機能
+  // ==========================================
+  async function adminLogin() {
+    const pw = document.getElementById('adminPassInput').value;
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'altAuth', password: pw })
+    });
+    const json = await res.json();
+    if (!json.ok) return alert('パスワードが違います');
+    adminPassword = pw;
+    document.getElementById('adminLoginBox').classList.add('hidden');
+    document.getElementById('adminPanel').classList.remove('hidden');
+    loadAdminData();
+  }
+
+  async function loadAdminData() {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'adminFetchData', password: adminPassword })
+    });
+    const json = await res.json();
+    if (!json.ok) return;
+
+    const uBody = document.getElementById('adminUsersBody');
+    uBody.innerHTML = '';
+    json.users.forEach(u => {
+      const banned = u.is_banned === 'y';
+      const nextBan = banned ? 'n' : 'y';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(u.last_name || '名称未設定')}</strong><br><small style="color:#6b7280;">${escapeHtml(u.user_id.slice(0, 14))}...</small></td>
+        <td style="color:${banned ? '#dc2626' : '#16a34a'};font-weight:bold;">${banned ? 'BAN中' : '許可'}</td>
+        <td><button class="btn btn-sm ${banned ? '' : 'btn-danger'}" onclick="toggleBan('${u.user_id}', '${escapeHtml(u.last_name)}', '${nextBan}')">${banned ? '解除' : 'BAN'}</button></td>
+      `;
+      uBody.appendChild(tr);
+    });
+
+    const mBody = document.getElementById('adminMsgsBody');
+    mBody.innerHTML = '';
+    json.messages.forEach(m => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(m.name)}</strong>: ${escapeHtml(m.message)}</td>
+        <td><button class="btn btn-sm btn-danger" onclick="deleteChat(${m.id})">削除</button></td>
+      `;
+      mBody.appendChild(tr);
+    });
+  }
+
+  async function toggleBan(userId, lastName, isBanned) {
+    await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'adminSetBan', password: adminPassword, userId, lastName, isBanned })
+    });
+    loadAdminData();
+  }
+
+  async function deleteChat(id) {
+    if (!confirm('この投稿を削除しますか？')) return;
+    await fetch(GAS_URL, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'adminDeleteChat', password: adminPassword, id })
+    });
+    loadAdminData();
+  }
+
+  // ==========================================
+  // iPadOS Web Push 購読処理
+  // ==========================================
+  document.getElementById('pushBtn').addEventListener('click', async () => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return alert('このブラウザは通知に対応していません。Safariの「ホーム画面に追加」から開いてください。');
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return alert('通知が許可されませんでした。');
+
+      await navigator.serviceWorker.register('./sw.js');
+      const reg = await navigator.serviceWorker.ready;
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+
+      await fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'saveSubscription', subscription: sub, userId: USER_ID })
+      });
+
+      alert('通知登録が完了しました！');
+    } catch (e) {
+      alert('通知登録エラー: ' + e.message);
+    }
+  });
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    return Uint8Array.from([...rawData].map(c => c.charCodeAt(0)));
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+  }
+</script>
+</body>
+</html>
